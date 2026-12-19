@@ -36,6 +36,8 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 # dbfv
+from mails import values as mail_values
+from mails.render import compose
 from submission.helpers import build_starter_pdf, build_judge_pdf
 
 logger = logging.getLogger(__name__)
@@ -55,10 +57,18 @@ class ManagerEmail(models.Model):
         return self.email
 
 
+# Account of the DBFV federal association (used whenever a state has no own account)
+FEDERAL_BANK_ACCOUNT_ID = 1
+
+
 class BankAccount(models.Model):
     """
     Model for a bank account
     """
+
+    class Meta:
+        verbose_name = 'Bankverbindung'
+        verbose_name_plural = 'Bankverbindungen'
 
     owner_name = models.CharField(
         verbose_name='Begünstigter',
@@ -88,6 +98,10 @@ class State(models.Model):
     Model for a state
     """
 
+    class Meta:
+        verbose_name = 'Bundesland'
+        verbose_name_plural = 'Bundesländer'
+
     name = models.CharField(
         verbose_name='Name',
         max_length=100,
@@ -99,6 +113,25 @@ class State(models.Model):
     email = models.EmailField(verbose_name='Email', max_length=120, blank=True)
     bank_account = models.ForeignKey(
         BankAccount, verbose_name='Bankkonto', on_delete=models.CASCADE
+    )
+    starter_bank_account = models.ForeignKey(
+        BankAccount,
+        verbose_name='Konto für Starterlizenzen',
+        help_text='Auf dieses Konto überweisen Athleten aus Studios dieses Bundeslandes. '
+        'Leer: Konto des DBFV.',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
+    judge_bank_account = models.ForeignKey(
+        BankAccount,
+        verbose_name='Konto für Kampfrichterlizenzen',
+        help_text='Leer: Konto des DBFV.',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
     )
 
     def __str__(self):
@@ -167,6 +200,18 @@ def attachment_submission_dir(instance, filename):
 # Submissions
 #
 #
+def api_reference_constraint(model_name):
+    """Unique (api_key_prefix, external_reference) per submission model.
+
+    NULL references (web submissions) never collide, on every supported
+    backend, which is why ``external_reference`` is nullable instead of ''.
+    """
+    return models.UniqueConstraint(
+        fields=['api_key_prefix', 'external_reference'],
+        name=f'{model_name}_api_reference_unique',
+    )
+
+
 class AbstractSubmission(models.Model):
     """
     Abstract class with fields and logic common to all submissions types
@@ -190,6 +235,18 @@ class AbstractSubmission(models.Model):
         (SUBMISSION_STATUS_BEWILLIGT, 'Bewilligt'),
         (SUBMISSION_STATUS_ABGELEHNT, 'Abgelehnt'),
     )
+    PAYMENT_STATUS_NONE = 'none'
+    PAYMENT_STATUS_PENDING = 'pending'
+    PAYMENT_STATUS_PAID = 'paid'
+    PAYMENT_STATUS_FAILED = 'failed'
+    PAYMENT_STATUS_REFUNDED = 'refunded'
+    PAYMENT_STATUS = (
+        (PAYMENT_STATUS_NONE, 'Keine Zahlung registriert'),
+        (PAYMENT_STATUS_PENDING, 'Zahlung vorgemerkt'),
+        (PAYMENT_STATUS_PAID, 'Bezahlt'),
+        (PAYMENT_STATUS_FAILED, 'Zahlung fehlgeschlagen'),
+        (PAYMENT_STATUS_REFUNDED, 'Erstattet'),
+    )
 
     user = models.ForeignKey(User, verbose_name=_('User'), editable=False, on_delete=models.CASCADE)
     creation_date = models.DateField(_('Creation date'), auto_now_add=True)
@@ -202,11 +259,111 @@ class AbstractSubmission(models.Model):
     pdf_sent = models.BooleanField(default=False)
     """Flag indicating whether the athlete has received the confirmation PDF"""
 
+    created_via_api = models.BooleanField(default=False, editable=False)
+    api_key_prefix = models.CharField(max_length=8, blank=True, editable=False)
+    external_reference = models.CharField(
+        max_length=120, blank=True, null=True, default=None, editable=False
+    )
+    """Client-side reference of API-created submissions; NULL for web submissions.
+    Unique per API key (see ``api_reference_constraint``) so that a retried
+    request can never create a second submission."""
+    payment_status = models.CharField(
+        max_length=16, choices=PAYMENT_STATUS, default=PAYMENT_STATUS_NONE, editable=False
+    )
+    payment_method = models.CharField(max_length=40, blank=True, editable=False)
+    payment_reference = models.CharField(max_length=120, blank=True, editable=False)
+    payment_amount_cents = models.PositiveIntegerField(blank=True, null=True, editable=False)
+    payment_received_at = models.DateTimeField(blank=True, null=True, editable=False)
+    payment_note = models.TextField(blank=True, editable=False)
+
+    # Forwarding of fees a state association collected itself (e.g. NRW) to the
+    # DBFV: the association reports the transfer via API, the DBFV confirms
+    # receipt in the admin. Not used for web submissions.
+    SETTLEMENT_NONE = 'none'
+    SETTLEMENT_TRANSFERRED = 'transferred'
+    SETTLEMENT_RECEIVED = 'received'
+    SETTLEMENT_STATUS = (
+        (SETTLEMENT_NONE, 'Nicht abgerechnet'),
+        (SETTLEMENT_TRANSFERRED, 'An DBFV überwiesen'),
+        (SETTLEMENT_RECEIVED, 'Beim DBFV eingegangen'),
+    )
+    settlement_status = models.CharField(
+        'Abrechnung mit dem DBFV', max_length=16, choices=SETTLEMENT_STATUS,
+        default=SETTLEMENT_NONE, editable=False,
+    )
+    settlement_reference = models.CharField(
+        'Verwendungszweck der Überweisung', max_length=120, blank=True, editable=False,
+    )
+    settlement_transferred_at = models.DateField(
+        'An DBFV überwiesen am', blank=True, null=True, editable=False,
+    )
+    settlement_received_at = models.DateField(
+        'Beim DBFV eingegangen am', blank=True, null=True, editable=False,
+    )
+
+    @property
+    def payment_amount_display(self):
+        """Registered payment amount as '90,00 €' for mails; '' if none."""
+        if self.payment_amount_cents is None:
+            return ''
+        euro, cents = divmod(self.payment_amount_cents, 100)
+        return f'{euro},{cents:02d} €'
+
     def get_bank_designated_use(self):
         """
         Returns the designated use to be used when doing the bank transfer
         """
         return u'{0} {1}<br>\n{2}'.format(self.get_license_type(), self.pk, self.get_name)
+
+    def get_bank_designated_use_text(self):
+        """Plain-text variant of the designated use (API responses, mails)."""
+        return u'{0} {1} {2}'.format(self.get_license_type(), self.pk, self.get_name)
+
+    def is_delete_protected(self):
+        """Paid API applications stay: the payment went to the association and
+        belongs in the settlement with the DBFV. Reject instead of deleting."""
+        return bool(self.created_via_api and self.payment_status == self.PAYMENT_STATUS_PAID)
+
+    def license_pdf_goes_out(self):
+        """Whether an approval mails a licence PDF: only starter and judge
+        licences have one, and only with a recipient address."""
+        return hasattr(self, 'send_pdf_email') and bool(self.pdf_recipient())
+
+    def pdf_recipient(self):
+        """
+        Address the license PDF goes to: the applicant's address from the
+        submission, falling back to the owning account. API-created submissions
+        belong to a technical user without e-mail, so the submission's own
+        address is the only one that reaches the athlete.
+        """
+        if not self.created_via_api:
+            # Web submissions: unchanged, the PDF goes to the account address.
+            return (self.user.email or '').strip()
+        return (getattr(self, 'email', '') or self.user.email or '').strip()
+
+    def _send_approval_pdf(self, update_fields):
+        """Send on approval or retry an undelivered PDF; preserve partial saves."""
+        if not self.pk or self.submission_status != self.SUBMISSION_STATUS_BEWILLIGT:
+            return update_fields
+        if not self.created_via_api:
+            # Web submissions: unchanged behaviour, every save of an approved
+            # submission (re)sends the PDF.
+            self.send_pdf_email()
+            self.pdf_sent = True
+            if update_fields is not None:
+                return set(update_fields) | {'pdf_sent'}
+            return update_fields
+        if update_fields is not None and not {'submission_status', 'email'} & set(update_fields):
+            return update_fields
+        previous = type(self).objects.filter(pk=self.pk).values('submission_status', 'pdf_sent').first()
+        if previous and (
+            previous['submission_status'] != self.SUBMISSION_STATUS_BEWILLIGT
+            or not previous['pdf_sent']
+        ) and self.send_pdf_email():
+            self.pdf_sent = True
+            if update_fields is not None:
+                return set(update_fields) | {'pdf_sent'}
+        return update_fields
 
     def get_email_list(self):
         """
@@ -268,11 +425,17 @@ class AbstractSubmission(models.Model):
                 context['is_user'] = False
 
             message = render_to_string(self.get_email_template(), context)
+            subject, message = compose(
+                self.MAIL_KEY_NEW,
+                lambda context=dict(context): mail_values.new_submission(self, context),
+                classic=(self.get_email_subject(), message),
+            )
             mail.send_mail(
-                self.get_email_subject(),
+                subject,
                 message,
-                settings.DEFAULT_FROM_EMAIL, [email],
-                fail_silently=True
+                settings.DEFAULT_FROM_EMAIL,
+                [email],
+                fail_silently=True,
             )
 
         # Perform custom logic
@@ -290,11 +453,14 @@ class SubmissionStarter(AbstractSubmission):
     Model for a submission
     """
 
+    MAIL_KEY_NEW = 'starter_new'
+
     class Meta:
         """
         Order first by state name, then by gym name
         """
         ordering = ["creation_date", "gym"]
+        constraints = [api_reference_constraint("submissionstarter")]
 
     MAILMERGE_HEADER = [
         'ID', 'Vorname', 'Nachname', 'Geburtsdatum', 'Aktiv Seit', 'Straße', 'Hausnummer', 'PLZ',
@@ -392,24 +558,13 @@ class SubmissionStarter(AbstractSubmission):
 
     def get_bank_account(self):
         """
-        Returns the correct bank account for this submission
+        Returns the correct bank account for this submission: the starter
+        account of the gym's state, otherwise the federal account.
 
-        TODO: this should probably be refactored so that if the state has an own bank account,
-              we use that, otherwise use the federal account.
+        Until 2026-12 this was hard-coded (NRW: 2, Berlin: 3); migration
+        submission 0020 copies exactly these values into the states.
         """
-
-        # Bank account for the DBFV federal association
-        bank_account = 1
-
-        # Special case for NRW
-        if self.gym.state_id == 10:
-            bank_account = 2
-
-        # Special case for Berlin
-        if self.gym.state_id == 3:
-            bank_account = 3
-
-        return bank_account
+        return self.gym.state.starter_bank_account_id or FEDERAL_BANK_ACCOUNT_ID
 
     @staticmethod
     def get_license_type():
@@ -440,12 +595,18 @@ Teilnahme an unseren Meisterschaften.
 
 Ihr DBFV e. V.
         """
-        logger.info(f'Sending PDF for submission {self.id} - ({self.user.email})')
+        email_subject, email_text = compose(
+            'starter_pdf', lambda: mail_values.license_pdf(self), classic=(email_subject, email_text))
+        recipient = self.pdf_recipient()
+        if not recipient:
+            logger.warning(f'No recipient for PDF of submission {self.id}, skipping')
+            return False
+        logger.info(f'Sending PDF for submission {self.id} - ({recipient})')
         msg = EmailMultiAlternatives(
             email_subject,
             email_text,
             settings.DEFAULT_FROM_EMAIL,
-            [self.user.email],
+            [recipient],
         )
         msg.mixed_subtype = 'related'
 
@@ -457,7 +618,7 @@ Ihr DBFV e. V.
         msg.attach(msg_part)
 
         # Send the email
-        msg.send()
+        return msg.send() == 1
 
     def get_email_list(self):
         """
@@ -493,14 +654,21 @@ Ihr DBFV e. V.
         Notify the managers if the selected gym has no email
         """
         if not self.gym.email:
-            for email in ManagerEmail.objects.all():
-                mail.send_mail(
+            subject, body = compose(
+                'starter_no_gym_email', lambda: mail_values.gym_without_email(self),
+                classic=(
                     'Studio hat keine Emailadresse',
                     u"Eine Starterlizenz wurde für ein Studio beantragt, dass\n"
                     u"keine Emailadresse im System hinterlegt hat.\n\n"
                     u"* Nr.:        {studio.pk}\n"
                     u"* Name:       {studio.name}\n"
                     u"* Bundesland: {studio.state.name}\n".format(studio=self.gym),
+                ),
+            )
+            for email in ManagerEmail.objects.all():
+                mail.send_mail(
+                    subject,
+                    body,
                     settings.DEFAULT_FROM_EMAIL, [email.email],
                     fail_silently=True
                 )
@@ -545,9 +713,7 @@ Ihr DBFV e. V.
         """
         For existing submissions, if we change the status to approved, email the user
         """
-        if self.pk and self.submission_status == self.SUBMISSION_STATUS_BEWILLIGT:
-            self.send_pdf_email()
-            self.pdf_sent = True
+        kwargs['update_fields'] = self._send_approval_pdf(kwargs.get('update_fields'))
 
         super().save(*args, **kwargs)
 
@@ -557,11 +723,14 @@ class SubmissionInternational(AbstractSubmission):
     Model for a submission
     """
 
+    MAIL_KEY_NEW = 'international_new'
+
     class Meta:
         """
         Order first by state name, then by gym name
         """
         ordering = ["creation_date", "gym"]
+        constraints = [api_reference_constraint("submissioninternational")]
 
     MAILMERGE_HEADER = [
         'ID', 'Vorname', 'Nachname', 'Geburtsdatum', 'Aktiv Seit', 'Straße', 'PLZ', 'Stadt',
@@ -662,14 +831,21 @@ class SubmissionInternational(AbstractSubmission):
         Notify the managers if the selected gym has no email
         """
         if not self.gym.email:
-            for email in ManagerEmail.objects.all():
-                mail.send_mail(
+            subject, body = compose(
+                'international_no_gym_email', lambda: mail_values.gym_without_email(self),
+                classic=(
                     'Studio hat keine Emailadresse',
                     u"Eine internationale Lizenz wurde für ein Studio beantragt, dass\n"
                     u"keine Emailadresse im System hinterlegt hat.\n\n"
                     u"* Nr.:        {studio.pk}\n"
                     u"* Name:       {studio.name}\n"
                     u"* Bundesland: {studio.state.name}\n".format(studio=self.gym),
+                ),
+            )
+            for email in ManagerEmail.objects.all():
+                mail.send_mail(
+                    subject,
+                    body,
                     settings.DEFAULT_FROM_EMAIL, [email.email],
                     fail_silently=True
                 )
@@ -701,11 +877,14 @@ class SubmissionGym(AbstractSubmission):
     """
     Model for a gym submission
     """
+
+    MAIL_KEY_NEW = 'gym_new'
     class Meta:
         """
         Order first by state name, then by gym name
         """
         ordering = ["creation_date", "state"]
+        constraints = [api_reference_constraint("submissiongym")]
 
     FEE = 30
 
@@ -778,19 +957,19 @@ class SubmissionGym(AbstractSubmission):
         email_list.append(self.email)
         return email_list
 
-    def get_absolute_url(self):
-        return reverse('submission-gym-view', kwargs={'pk': self.pk})
-
 
 class SubmissionJudge(AbstractSubmission):
     """
     Model for a judge submission
     """
+
+    MAIL_KEY_NEW = 'judge_new'
     class Meta:
         """
         Order first by state name, then by gym name
         """
         ordering = ["creation_date", "state"]
+        constraints = [api_reference_constraint("submissionjudge")]
 
     MAILMERGE_HEADER = [
         'ID', 'Vorname', 'Nachname', 'Straße', 'PLZ', 'Stadt', 'Telefon', 'Email', 'Bundesverband',
@@ -826,13 +1005,11 @@ class SubmissionJudge(AbstractSubmission):
 
     def get_bank_account(self):
         """
-        Returns the correct bank account for this submission
+        Returns the correct bank account for this submission: the judge
+        account of the state, otherwise the federal account (until 2026-12
+        hard-coded: NRW 2, see migration submission 0020).
         """
-        bank_account = 1
-        if self.state.pk == 10:
-            bank_account = 2
-
-        return bank_account
+        return self.state.judge_bank_account_id or FEDERAL_BANK_ACCOUNT_ID
 
     @staticmethod
     def get_license_type():
@@ -858,7 +1035,10 @@ class SubmissionJudge(AbstractSubmission):
         if self.state.email:
             email_list.append(self.state.email)
 
-        email_list.append(self.email)
+        # E-mail is optional for judges; a None recipient would make the whole
+        # mail dispatch (and with it the application) fail.
+        if self.email:
+            email_list.append(self.email)
         email_list.append('kampfrichter@dbfv.de')
 
         # Hamburg
@@ -892,12 +1072,18 @@ Teilnahme an unseren Meisterschaften.
 
 Ihr DBFV e. V.
         """
-        logger.info(f'Sending PDF for judge submission {self.id} - ({self.user.email})')
+        email_subject, email_text = compose(
+            'judge_pdf', lambda: mail_values.license_pdf(self), classic=(email_subject, email_text))
+        recipient = self.pdf_recipient()
+        if not recipient:
+            logger.warning(f'No recipient for PDF of judge submission {self.id}, skipping')
+            return False
+        logger.info(f'Sending PDF for judge submission {self.id} - ({recipient})')
         msg = EmailMultiAlternatives(
             email_subject,
             email_text,
             settings.DEFAULT_FROM_EMAIL,
-            [self.user.email],
+            [recipient],
         )
         msg.mixed_subtype = 'related'
 
@@ -905,19 +1091,17 @@ Ihr DBFV e. V.
         response = HttpResponse(content_type='application/pdf')
         build_judge_pdf(HttpRequest(), self, response)
         msg_part = MIMEApplication(response.content)
-        msg_part['Content-Disposition'] = f'attachment; filename="Starterlizenz-{self.id}.pdf"'
+        msg_part['Content-Disposition'] = f'attachment; filename="Kampfrichterlizenz-{self.id}.pdf"'
         msg.attach(msg_part)
 
         # Send the email
-        msg.send()
+        return msg.send() == 1
 
     def save(self, *args, **kwargs):
         """
         For existing submissions, if we change the status to approved, email the user
         """
-        if self.pk and self.submission_status == self.SUBMISSION_STATUS_BEWILLIGT:
-            self.send_pdf_email()
-            self.pdf_sent = True
+        kwargs['update_fields'] = self._send_approval_pdf(kwargs.get('update_fields'))
 
         super().save(*args, **kwargs)
 
@@ -1005,3 +1189,19 @@ def user_type(user):
         return None
 
     return profile.type
+
+
+DELETE_PROTECTED_MESSAGE = (
+    'Bezahlte API-Anträge können nicht gelöscht werden, weil Zahlung und Abrechnung '
+    'erhalten bleiben müssen. Bitte stattdessen ablehnen.')
+
+
+def _protect_paid_api_submissions(sender, instance, **kwargs):
+    """Safety net for every delete path (also cascades, e.g. deleting a gym)."""
+    if instance.is_delete_protected():
+        raise models.ProtectedError(DELETE_PROTECTED_MESSAGE, [instance])
+
+
+for _model in (SubmissionStarter, SubmissionInternational, SubmissionGym, SubmissionJudge):
+    models.signals.pre_delete.connect(_protect_paid_api_submissions, sender=_model,
+                                      dispatch_uid=f'protect-paid-api-{_model.__name__}')

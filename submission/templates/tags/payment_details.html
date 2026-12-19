@@ -1,0 +1,32 @@
+{% if submission.created_via_api or submission.payment_status != 'none' %}
+<div class="card mb-3">
+    <div class="card-body">
+        <h5 class="card-title">Zahlung und Abrechnung</h5>
+        <table class="table table-sm mb-0">
+            {% if submission.created_via_api %}
+            <tr><th>Eingereicht über</th><td>API (Key {{ submission.api_key_prefix }}, Referenz {{ submission.external_reference }})</td></tr>
+            {% endif %}
+            <tr><th>Zahlung</th><td>{{ submission.get_payment_status_display }}{% if submission.payment_amount_display %}, {{ submission.payment_amount_display }}{% endif %}{% if submission.payment_received_at %} am {{ submission.payment_received_at|date:"d.m.Y" }}{% endif %}</td></tr>
+            {% if submission.payment_method or submission.payment_reference %}
+            <tr><th>Zahlungsweg</th><td>{{ submission.payment_method|default:"–" }}{% if submission.payment_reference %} (Referenz {{ submission.payment_reference }}){% endif %}</td></tr>
+            {% endif %}
+            {% if submission.payment_note %}
+            <tr><th>Hinweis</th><td>{{ submission.payment_note }}</td></tr>
+            {% endif %}
+            {% if submission.payment_status == 'paid' %}
+            <tr><th>Abrechnung mit dem DBFV</th><td>
+                {% if submission.settlement_status == 'received' %}
+                    Beim DBFV eingegangen am {{ submission.settlement_received_at|date:"d.m.Y" }}
+                {% elif submission.settlement_status == 'transferred' %}
+                    Vom Landesverband überwiesen am {{ submission.settlement_transferred_at|date:"d.m.Y" }}, Eingang noch nicht bestätigt
+                {% else %}
+                    Noch nicht vom Landesverband überwiesen
+                {% endif %}
+                {% if submission.settlement_reference %}<br><span class="small">Verwendungszweck: {{ submission.settlement_reference }}</span>{% endif %}
+                {% if perms.api.view_settlementstarter %}<br><a href="{% url 'settlement-overview' %}?status=alle">Zur Abrechnung Landesverbände</a>{% endif %}
+            </td></tr>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% endif %}

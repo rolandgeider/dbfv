@@ -23,7 +23,7 @@
             <span class="badge text-bg-light">Noch kein PDF verschickt</span>
         {% endif %}
     {% endif %}
-</p>
+</p>{% include 'tags/payment_details.html' with submission=object %}
 
 <table class="table">
     <tr>
@@ -133,7 +133,8 @@
 
 {% if object.submission_status == object.SUBMISSION_STATUS_BEWILLIGT %}
 <h4>PDF/QR-Code</h4>
-<p><a href="{% url 'submission-resend-pdf' object.id %}">Email nochmal verschicken</a></p>
+<form method="post" action="{% url 'submission-resend-pdf' object.id %}">{% csrf_token %}
+<p><button type="submit" class="btn btn-link p-0 align-baseline">Email nochmal verschicken</button></p></form>
 <p><a href="{% url 'submission-pdf' object.id %}" download="Starterlizenz-{{ object.id }}">PDF-Datei runterladen</a></p>
 {% endif %}
 

@@ -129,6 +129,13 @@
                                     Manager Emails
                                 </a>
                             </li>
+                            {% if perms.mails.view_mailtemplate %}
+                            <li>
+                                <a class="dropdown-item" href="{% url 'mail-templates' %}">
+                                    Mailvorlagen
+                                </a>
+                            </li>
+                            {% endif %}
                             <!--
                             <li>
                                 <a class="dropdown-item" href="{% url 'core:email:overview' %}">
@@ -136,6 +143,24 @@
                                 </a>
                             </li>
                             -->
+                            {% if perms.api.view_settlementstarter or perms.api.view_settlementinternational or perms.api.view_settlementgym or perms.api.view_settlementjudge %}
+                            <li>
+                                <hr class="dropdown-divider">
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'settlement-overview' %}">
+                                    Abrechnung Landesverbände
+                                </a>
+                            </li>
+                            {% endif %}
+                            {% if perms.api.view_scopedapikey %}
+                            <li>
+                                <a class="dropdown-item" href="{% url 'admin:api_apikeyrequest_changelist' %}">API-Key-Anträge</a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'admin:api_scopedapikey_changelist' %}">API-Keys</a>
+                            </li>
+                            {% endif %}
                         </ul>
                     </li>
                 {% endif %}

@@ -1,0 +1,18 @@
+# Projekt-Übersetzungen, die Vorrang vor denen von Django haben.
+#
+# Django 5.2 hat zwei Texte geändert, die Nutzer sehen. Damit für den DBFV
+# alles wie mit Django 5.1 bleibt, stehen hier die bisherigen deutschen Texte.
+# Nach einer Änderung neu übersetzen: python manage.py compilemessages
+# (braucht GNU gettext).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de\n"
+
+# Passwort-Mail (Django 5.1: "Your username, in case you’ve forgotten:")
+msgid "In case you’ve forgotten, you are:"
+msgstr "Der Benutzername, falls vergessen:"
+
+# Formularfehler (Django 5.2 übersetzt mit „Gib …“ statt „Bitte … eingeben“)
+msgid "Enter a valid email address."
+msgstr "Bitte gültige E-Mail-Adresse eingeben."

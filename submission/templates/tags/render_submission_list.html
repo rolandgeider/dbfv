@@ -42,7 +42,7 @@
                     {% else %}
                         <i class="bi bi-clock"></i>
                     {% endif %}
-                    {{ submission.get_submission_status_bv_display }}
+                    {{ submission.get_submission_status_bv_display }}{% include 'tags/payment_badges.html' %}
                 </td>
                 <td>
                     <a href="{% url url_submission_view submission.id %}" title="Anzeigen">

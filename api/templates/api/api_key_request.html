@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}API-Key beantragen{% endblock %}
+
+{% block content %}
+<p>
+    Sie möchten über eine Schnittstelle auf das DBFV-Antragssystem zugreifen,
+    zum Beispiel um Lizenzen zu prüfen oder Anträge aus Ihrem eigenen System zu
+    stellen? Wählen Sie aus, welche Rechte Sie brauchen. Der DBFV prüft den
+    Antrag, nach der Bewilligung erhalten Sie den Key per E-Mail.
+</p>
+
+<ol class="list-inline mb-3 d-none" id="keyreq-progress" aria-label="Fortschritt">
+    {% for title, fields in form.steps %}
+    <li class="list-inline-item">
+        <span class="badge text-bg-secondary" data-step-badge="{{ forloop.counter }}">{{ forloop.counter }}. {{ title }}</span>
+    </li>
+    {% endfor %}
+</ol>
+
+<form method="post" action="{% url 'api-key-request' %}" id="keyreq-form" novalidate
+      data-error-step="{{ form.first_error_step }}" data-bound="{{ form.is_bound|yesno:'1,0' }}">
+    {% csrf_token %}
+    {{ form.website }}
+
+    {% if form.non_field_errors %}
+    <div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>
+    {% endif %}
+
+    {% for title, fields in form.steps %}
+    <fieldset class="keyreq-step mb-4" data-step="{{ forloop.counter }}">
+        <legend class="h5">{{ forloop.counter }}. {{ title }}</legend>
+
+        {% if forloop.counter == 2 %}
+        <p class="text-body-secondary">Wählen Sie nur, was Sie wirklich brauchen. Der DBFV kann einzelne Rechte anpassen.</p>
+        {% endif %}
+
+        {% for field in fields %}
+            {% if field.name == 'states' %}
+            <div class="mb-3">
+                <label class="form-label">{{ field.label }}</label>
+                <div class="row">
+                    {% for choice in field %}
+                    <div class="col-sm-6 col-lg-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="{{ field.html_name }}"
+                                   value="{{ choice.data.value }}" id="{{ choice.id_for_label }}"
+                                   data-label="{{ choice.choice_label }}"
+                                   {% if choice.data.selected %}checked{% endif %}>
+                            <label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            {% elif field.widget_type == 'checkbox' %}
+            <div class="form-check mb-2">
+                {{ field }}
+                <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {% if field.help_text %}<div class="form-text mt-0">{{ field.help_text }}</div>{% endif %}
+                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            {% else %}
+            <div class="mb-3">
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            {% endif %}
+        {% endfor %}
+
+        {% if forloop.last %}
+        <div class="card card-body bg-light mb-3 d-none" id="keyreq-summary">
+            <h6>Zusammenfassung</h6>
+            <dl class="row mb-0 small" id="keyreq-summary-list"></dl>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-secondary keyreq-back d-none" data-go="{{ forloop.counter|add:'-1' }}">Zurück</button>
+            <button type="submit" class="btn btn-success">Antrag stellen</button>
+        </div>
+        {% endif %}
+
+        <div class="alert alert-warning py-2 d-none keyreq-step-error" role="alert"></div>
+        {% if not forloop.last %}
+        <div class="keyreq-nav mt-3 d-none">
+            {% if not forloop.first %}<button type="button" class="btn btn-outline-secondary" data-go="{{ forloop.counter|add:'-1' }}">Zurück</button>{% endif %}
+            <button type="button" class="btn btn-primary" data-go="{{ forloop.counter|add:'1' }}">Weiter</button>
+        </div>
+        {% endif %}
+    </fieldset>
+    {% endfor %}
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var form = document.getElementById('keyreq-form');
+    if (!form) { return; }
+    var steps = form.querySelectorAll('.keyreq-step');
+    document.getElementById('keyreq-progress').classList.remove('d-none');
+    form.querySelectorAll('.keyreq-nav, .keyreq-back').forEach(function (n) { n.classList.remove('d-none'); });
+
+    function value(name) {
+        var el = form.elements[name];
+        return el && el.value ? el.value.trim() : '';
+    }
+    function summary() {
+        var states = [], rights = [];
+        form.querySelectorAll('input[name="states"]:checked').forEach(function (c) { states.push(c.dataset.label); });
+        form.querySelectorAll('input[type="checkbox"][name^="allow_"]:checked').forEach(function (c) {
+            rights.push(form.querySelector('label[for="' + c.id + '"]').textContent);
+        });
+        var rows = [
+            ['Organisation', value('organization')], ['Ansprechpartner', value('contact_name')],
+            ['E-Mail', value('email')], ['Landesverbände', states.join(', ') || '–'],
+            ['Rechte', rights.join(', ') || '–'], ['Server-IPs', value('allowed_ips') || '–']
+        ];
+        var list = document.getElementById('keyreq-summary-list');
+        list.innerHTML = '';
+        rows.forEach(function (r) {
+            var dt = document.createElement('dt'), dd = document.createElement('dd');
+            dt.className = 'col-sm-4'; dd.className = 'col-sm-8';
+            dt.textContent = r[0]; dd.textContent = r[1];
+            list.appendChild(dt); list.appendChild(dd);
+        });
+        document.getElementById('keyreq-summary').classList.remove('d-none');
+    }
+    function fail(n, msg) {
+        var box = steps[n - 1].querySelector('.keyreq-step-error');
+        box.textContent = msg; box.classList.remove('d-none');
+        return false;
+    }
+    function stepValid(n) {
+        var ok = true;
+        steps[n - 1].querySelector('.keyreq-step-error').classList.add('d-none');
+        steps[n - 1].querySelectorAll('input[required], textarea[required]').forEach(function (el) {
+            if (ok && el.type !== 'checkbox' && !el.reportValidity()) { ok = false; }
+        });
+        if (ok && n === 1 && !form.querySelector('input[name="states"]:checked')) {
+            ok = fail(n, 'Bitte mindestens einen Landesverband auswählen.');
+        }
+        if (ok && n === 2 && !form.querySelector('input[name^="allow_"]:checked')) {
+            ok = fail(n, 'Bitte mindestens ein Recht auswählen.');
+        }
+        return ok;
+    }
+    var current = 1;
+    function show(n) {
+        current = n;
+        steps.forEach(function (s) { s.classList.toggle('d-none', Number(s.dataset.step) !== n); });
+        document.querySelectorAll('[data-step-badge]').forEach(function (b) {
+            var i = Number(b.dataset.stepBadge);
+            b.className = 'badge ' + (i === n ? 'text-bg-primary' : (i < n ? 'text-bg-success' : 'text-bg-secondary'));
+        });
+        if (n === steps.length) { summary(); }
+        window.scrollTo(0, form.offsetTop - 80);
+    }
+    form.addEventListener('click', function (e) {
+        var go = e.target.dataset ? e.target.dataset.go : null;
+        if (!go) { return; }
+        go = Number(go);
+        if (go > current && !stepValid(current)) { return; }
+        show(go);
+    });
+    show(form.dataset.bound === '1' ? Number(form.dataset.errorStep) : 1);
+})();
+</script>
+{% endblock %}

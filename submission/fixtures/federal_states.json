@@ -86,7 +86,9 @@
         "fields": {
             "short_name": "NW", 
             "name": "Nordrhein-Westfalen", 
-            "bank_account": 1
+            "bank_account": 1, 
+            "starter_bank_account": 2, 
+            "judge_bank_account": 2
         }
     }, 
     {

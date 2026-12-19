@@ -17,8 +17,11 @@
 # Standard Library
 import csv
 import datetime
+import re
 
 # Django
+from django.contrib import messages
+from django.db import transaction
 from django.http import (
     HttpResponse,
     HttpResponseForbidden,
@@ -37,9 +40,31 @@ from django.views.generic.edit import ModelFormMixin
 
 # dbfv
 from submission.models import (
+    DELETE_PROTECTED_MESSAGE,
     USER_TYPE_BUNDESVERBAND,
     user_type,
 )
+
+
+_PLAIN_NUMBER = re.compile(r'^[+-]?[0-9 ()/.,-]+$')
+
+
+def csv_safe(value):
+    """
+    Neutralize spreadsheet formula injection.
+
+    Cells starting with =, +, -, @ or a leading tab/CR can be interpreted as
+    a formula by spreadsheet apps; prefix them with an apostrophe so they are
+    read as text.
+    """
+    text = '' if value is None else str(value)
+    # Plain phone numbers and numbers ("+49 221 123", "-5") stay untouched so
+    # exports look exactly as before.
+    if _PLAIN_NUMBER.match(text):
+        return text
+    if text[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + text
+    return text
 
 
 class DbfvViewMixin(TemplateResponseMixin):
@@ -90,6 +115,7 @@ class BaseSubmissionCreateView(DbfvFormMixin, generic.CreateView):
 
     extra_data = []
 
+    @transaction.atomic
     def form_valid(self, form):
         """
         Manually set the user when saving the form
@@ -129,6 +155,13 @@ class BaseSubmissionDeleteView(DbfvViewMixin, generic.DeleteView):
 
     permission_required = 'submission.delete_submissiongym'
     template_name = 'delete.html'
+
+    def form_valid(self, form):
+        # Web applications: unchanged. Paid API applications are kept.
+        if self.object.is_delete_protected():
+            messages.error(self.request, DELETE_PROTECTED_MESSAGE)
+            return HttpResponseRedirect(self.object.get_absolute_url())
+        return super().form_valid(form)
 
     def get_context_data(self, **kwargs):
         """
@@ -218,10 +251,10 @@ class BaseCsvExportView(View):
         today = datetime.date.today()
         submissions = self.get_submission_list()
 
-        # Write the CSV file
-        writer.writerow(self.model.MAILMERGE_HEADER)
+        # Write the CSV file (cells neutralized against formula injection)
+        writer.writerow([csv_safe(cell) for cell in self.model.MAILMERGE_HEADER])
         for line in self.export_submission_mailmerge(submissions):
-            writer.writerow(line)
+            writer.writerow([csv_safe(cell) for cell in line])
 
         # If necessary, update the submission flag
         if self.update_submission_flag:

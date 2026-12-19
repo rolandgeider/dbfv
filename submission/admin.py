@@ -18,7 +18,31 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
 
 # dbfv
-from submission.models import UserProfile
+from submission.models import BankAccount, State, UserProfile
 
 
 admin.site.register(UserProfile)
+
+
+@admin.register(State)
+class StateAdmin(admin.ModelAdmin):
+    list_display = ('name', 'short_name', 'bank_account', 'starter_bank_account',
+                    'judge_bank_account')
+    list_editable = ('starter_bank_account', 'judge_bank_account')
+    ordering = ('name',)
+
+    def has_delete_permission(self, request, obj=None):
+        # Deleting a state deletes its gyms and applications (CASCADE); the
+        # classic interface has no delete either.
+        return False
+
+
+@admin.register(BankAccount)
+class BankAccountAdmin(admin.ModelAdmin):
+    list_display = ('pk', 'owner_name', 'iban', 'bank_name')
+
+    def has_delete_permission(self, request, obj=None):
+        # Deleting an account deletes every state using it and with them gyms
+        # and applications (CASCADE); the classic interface has no delete either.
+        return False
+
