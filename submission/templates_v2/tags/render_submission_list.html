@@ -1,0 +1,78 @@
+{% if submission_list %}
+    <div class="table-responsive">
+    <table class="table table-striped" id="{{ table_id }}">
+        <thead>
+        <tr>
+            <th>Nr.</th>
+            <th>Datum</th>
+            {% if user_type == USER_TYPE_BUNDESVERBAND %}
+                <th>Name</th>
+            {% endif %}
+            <th>Status</th>
+            <th>Aktionen</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for submission in submission_list %}
+            {% if submission_type == 'starter' %}
+                {% ifchanged submission.gym.state %}
+                    <tr class="table-info">
+                        <th colspan="5">
+                            {{ submission.gym.state }}
+                        </th>
+                    </tr>
+                {% endifchanged %}
+            {% endif %}
+            <tr>
+                <td>
+                    {{ submission.id }}
+                </td>
+                <td>
+                    {{ submission.creation_date }}
+                </td>
+                {% if user_type == USER_TYPE_BUNDESVERBAND %}
+                    <td>
+                        {{ submission.get_name }} ({{ submission.user }})
+                    </td>
+                {% endif %}
+                <td>
+                    {% if submission.submission_status == SUBMISSION_STATUS_BEWILLIGT %}
+                        <span class="badge text-bg-success">
+                            <i class="bi bi-check"></i> {{ submission.get_submission_status_display }}
+                        </span>
+                    {% elif submission.submission_status == SUBMISSION_STATUS_ABGELEHNT %}
+                        <span class="badge text-bg-danger">
+                            <i class="bi bi-x"></i> {{ submission.get_submission_status_display }}
+                        </span>
+                    {% else %}
+                        <span class="badge text-bg-secondary">
+                            <i class="bi bi-clock"></i> {{ submission.get_submission_status_display }}
+                        </span>
+                    {% endif %}
+                    {% include 'tags/payment_badges.html' %}
+                </td>
+                <td class="list-actions">
+                    <a href="{% url url_submission_view submission.id %}"
+                       title="Anzeigen" aria-label="Antrag {{ submission.id }} anzeigen">
+                        <i class="bi bi-eye"></i>
+                    </a>
+                    {% if user_type == USER_TYPE_BUNDESVERBAND %}
+                        <a href="{% url url_submission_edit submission.id %}"
+                           title="Status bearbeiten" aria-label="Antrag {{ submission.id }} bearbeiten">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                        <a href="{% url url_submission_delete submission.id %}"
+                           title="Löschen" aria-label="Antrag {{ submission.id }} löschen">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+{% else %}
+    <p>Es liegen momentan keine Anträge vor.</p>
+{% endif %}
+

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+{% load i18n static %}
+<html lang="de">
+<head>
+    <!--
+     This file is part of the DBFV site.
+
+     the DBFV site is free software: you can redistribute it and/or modify
+     it under the terms of the GNU Affero General Public License as published by
+     the Free Software Foundation, either version 3 of the License, or
+     (at your option) any later version.
+
+     the DBFV site is distributed in the hope that it will be useful,
+     but WITHOUT ANY WARRANTY; without even the implied warranty of
+     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     GNU General Public License for more details.
+
+     You should have received a copy of the GNU Affero General Public License
+     along with the DBFV site.  If not, see <http://www.gnu.org/licenses/>.
+    -->
+
+    <meta charset="utf-8">
+    <title>{% block browser_title %}DBFV Antragssystem{% endblock %}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description"
+          content="Antragssystem des DBFV e.V. zur Beantragung und Verwaltung von Starter-, Studio- und Kampfrichterlizenzen.">
+    <meta name="author" content="Roland Geider">
+
+    <link rel="icon" type="image/png" href="{% static 'img/DBFV-logo.png' %}">
+    <link href="{% static 'node_modules/bootstrap/dist/css/bootstrap.min.css' %}" rel="stylesheet">
+    <link href="{% static 'node_modules/bootstrap-icons/font/bootstrap-icons.css' %}"
+          rel="stylesheet">
+    <!--<link href="{% static 'css/bootstrap-custom.css' %}" rel="stylesheet">-->
+    <link href="{% static 'css/token-input.css' %}" rel="stylesheet">
+
+    <link href="{% static 'css/dbfv.css' %}" rel="stylesheet">
+</head>
+
+<body>
+<nav class="navbar navbar-expand-lg bg-white shadow-sm mb-4 navbar-dbfv">
+    <div class="container">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="/">
+            <img src="{% static 'img/DBFV-logo.png' %}" width="44" height="44" alt="Logo des DBFV">
+            <span class="fw-bold">DBFV <span class="fw-normal text-body-secondary">Antragssystem</span></span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent"
+                aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarSupportedContent">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                {% if user.is_authenticated %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="antraege"
+                           role="button"
+                           data-bs-toggle="dropdown" aria-expanded="false">
+                            Anträge
+                        </a>
+                        <ul class="dropdown-menu" aria-labelledby="antraege">
+                            <li>
+                                <a class="dropdown-item" href="{% url 'submission-list' %}">
+                                    Starterlizenzen
+                                </a>
+                            </li>
+                            <!--
+                            <li>
+                                <a class="dropdown-item" href="{% url 'submission-judge-list' %}">
+                                    Kampfrichterlizenzen
+                                </a>
+                            </li>
+                            -->
+                            <li>
+                                <a class="dropdown-item"
+                                   href="{% url 'submission-international-list' %}">
+                                    Internationale Starts
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item"
+                                   href="{% url 'submission-studio-list' %}">
+                                    Studiolizenzen
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                {% endif %}
+
+                {% if perms.submission.add_manageremail %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="administration"
+                           role="button"
+                           data-bs-toggle="dropdown" aria-expanded="false">
+                            Administration
+                        </a>
+                        <ul class="dropdown-menu" aria-labelledby="administration">
+                            <li>
+                                <a class="dropdown-item" href="{% url 'gym-list' %}">Studios</a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item"
+                                   href="{% url 'state-list' %}">
+                                    Bundesländer
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'bank-account-list' %}">
+                                    Bankkonten
+                                </a>
+                            </li>
+                            <li>
+                                <hr class="dropdown-divider">
+                            </li>
+                            <li>
+                                <h6 class="dropdown-header"> Emails</h6>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'email-list' %}">
+                                    Manager Emails
+                                </a>
+                            </li>
+                            {% if perms.mails.view_mailtemplate %}
+                            <li>
+                                <a class="dropdown-item" href="{% url 'mail-templates' %}">
+                                    Mailvorlagen
+                                </a>
+                            </li>
+                            {% endif %}
+                            <!--
+                            <li>
+                                <a class="dropdown-item" href="{% url 'core:email:overview' %}">
+                                    Email Verteiler
+                                </a>
+                            </li>
+                            -->
+                            {% if perms.api.view_settlementstarter or perms.api.view_settlementinternational or perms.api.view_settlementgym or perms.api.view_settlementjudge %}
+                            <li>
+                                <hr class="dropdown-divider">
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'settlement-overview' %}">
+                                    Abrechnung Landesverbände
+                                </a>
+                            </li>
+                            {% endif %}
+                            {% if perms.api.view_scopedapikey %}
+                            <li>
+                                <h6 class="dropdown-header">API</h6>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'admin:api_scopedapikey_changelist' %}">API-Keys</a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'admin:api_apikeyrequest_changelist' %}">API-Key-Anträge</a>
+                            </li>
+                            {% endif %}
+                        </ul>
+                    </li>
+                {% endif %}
+            </ul>
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 d-flex">
+                <li class="nav-item dropdown ">
+                    {% if not user.is_anonymous %}
+                        <a class="nav-link dropdown-toggle" href="#" id="login"
+                           role="button"
+                           data-bs-toggle="dropdown" aria-expanded="false">
+                            Angemeldet als: {{ user.username }}
+                        </a>
+                        <ul class="dropdown-menu" aria-labelledby="login">
+                            <li>
+                                <a class="dropdown-item" href="{% url 'logout' %}">
+                                    Abmelden
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'change-password' %}">
+                                    Passwort ändern
+                                </a>
+                            </li>
+                        </ul>
+                    {% else %}
+                        <a class="nav-link dropdown-toggle" href="#" id="register"
+                           role="button"
+                           data-bs-toggle="dropdown" aria-expanded="false">
+                            Registrieren/Anmelden
+                        </a>
+                        <ul class="dropdown-menu" aria-labelledby="register">
+                            <li>
+                                <a class="dropdown-item" href="{% url 'login' %}">Anmelden</a>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'registration' %}">
+                                    Registrieren
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'password_reset' %}">
+                                    Passwort vergessen
+                                </a>
+                            </li>
+                        </ul>
+                    {% endif %}
+
+                </li>
+            </ul>
+
+        </div>
+    </div>
+</nav>
+
+
+<main class="page container">
+    <h2 class="page-title">{% block title %}{% endblock %}</h2>
+
+    {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }}" role="alert">
+          {{message}}
+        </div>
+    {% endfor %}
+
+    <div class="row">
+        <div class="col-md-9">
+            {% block content %}{% endblock %}
+        </div>
+        <div class="col-md-3">
+            {% block sidebar %}{% endblock %}
+        </div>
+    </div>
+</main>
+
+<!--
+    <footer class="footer navbar navbar-fixed-bottom">
+-->
+<footer class="border-top mt-5 py-4 bg-white">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <a class="text-decoration-none text-body-secondary" href="{% url 'index' %}">
+            Antragssystem DBFV e.V.
+        </a>
+        <div class="d-flex gap-3">
+            <a class="text-decoration-none text-body-secondary" href="{% url 'api-key-request' %}">API-Key beantragen</a>
+            <a class="text-decoration-none text-body-secondary" href="{% url 'impressum' %}">Impressum</a>
+        </div>
+    </div>
+</footer>
+
+<script src="{% static 'node_modules/jquery/dist/jquery.min.js' %}"></script>
+<script src="{% static 'node_modules/bootstrap/dist/js/bootstrap.bundle.min.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

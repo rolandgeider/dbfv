@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% load dbfv_extras %}
+
+{% block title %}Starterantrag {{object.pk}} - {{object.get_name}}{% endblock %}
+
+{% block scripts %}
+{% endblock %}
+
+{% block content %}
+<p>
+    {% if object.submission_status == '1' %}
+        <span class="badge text-bg-light">Eingegangen</span>
+    {% elif object.submission_status == '2' %}
+        <span class="badge text-bg-success">Bewilligt</span>
+    {% elif object.submission_status == '3' %}
+        <span class="badge text-bg-danger">Abgelehnt</span>
+    {% endif %}
+
+    {% if perms.submission.change_submissionstarter %}
+        {% if object.pdf_sent %}
+            <span class="badge text-bg-success">PDF verschickt</span>
+        {% else %}
+            <span class="badge text-bg-light">Noch kein PDF verschickt</span>
+        {% endif %}
+    {% endif %}
+</p>{% include 'tags/payment_details.html' with submission=object %}
+
+<table class="table">
+    <tr>
+        <th>Antragsnummer</th>
+        <td colspan="3">{{object.pk}}</td>
+    </tr>
+    <tr>
+        <th>Geburtsdatum</th>
+        <td>{{object.date_of_birth}}</td>
+        <th>Aktiv seit</th>
+        <td>{{object.active_since}}</td>
+    </tr>
+    <tr>
+        <th>Familienname</th>
+        <td>{{object.last_name}}</td>
+        <th>Vorname</th>
+        <td>{{object.first_name}}</td>
+    </tr>
+    <tr>
+        <th>Tel. Nr.</th>
+        <td>{{object.tel_number}}</td>
+        <th>Email</th>
+        <td><a href="mailto:{{object.email}}">{{object.email}}</a></td>
+    </tr>
+    <tr>
+        <th>Straße und Hausnummer</th>
+        <td>{{object.street}} {{ object.house_nr }}</td>
+        <th>Wohnort</th>
+        <td>{{object.zip_code}}, {{object.city}}</td>
+    </tr>
+    <tr>
+        <th>Staatsangehörigkeit</th>
+        <td>{{object.nationality.name}}</td>
+        <th>Lizenz im Vorjahr</th>
+        <td>{{object.submission_last_year|yesno:"Ja,Nein" }}</td>
+    </tr>
+    <tr>
+        <th>Größe</th>
+        <td>{{object.height}} cm.</td>
+        <th>Wettkampfgewicht</th>
+        <td>{{object.weight}} kg.</td>
+    </tr>
+    <tr>
+        <th>Kategorie</th>
+        <td colspan="3">{{object.get_category_display}}</td>
+    </tr>
+    <tr>
+        <th>Landesverband</th>
+        <td>{{object.gym.state.name}}</td>
+        <th>Email</th>
+        <td>
+            {% if object.gym.state.email %}
+                <a href="mailto:{{object.gym.state.email}}">{{object.gym.state.email}}</a>
+            {% else %}
+                -/-
+            {% endif %}
+        </td>
+    </tr>
+    <tr>
+        <th>Studio</th>
+        <td>
+            {% if perms.submission.change_submissionstarter %}
+                <a href="{{object.gym.get_absolute_url}}">{{object.gym.name}}</a>
+            {% else %}
+                {{object.gym.name}}
+            {% endif %}
+        </td>
+        <th>Email</th>
+        <td>
+            {% if object.gym.email %}
+                <a href="mailto:{{object.gym.email}}">{{object.gym.email}}</a>
+            {% else %}
+                -/-
+            {% endif %}
+        </td>
+    </tr>
+</table>
+{% endblock %}
+
+{% block sidebar %}
+{% if perms.submission.change_submissionstarter %}
+<div class="sidebar-box">
+    <h4>Optionen</h4>
+    <p><a href="{% url 'submission-edit' object.id %}"
+          title="Bearbeiten">Bearbeiten</a></p>
+    <p><a href="{% url 'submission-edit-status' object.id %}"
+          title="Status bearbeiten">Status bearbeiten</a></p>
+    <p><a href="{% url 'submission-export-mailmerge' object.id %}"
+          title="Für Serienbrief exportieren">Für Serienbrief exportieren</a></p>
+    <p><a href="{% url 'bank-account-view' %}"
+              title="Kontodaten anzeigen">Kontodaten anzeigen</a></p>
+    <p><a href="{% url 'submission-delete' object.pk %}"
+              title="Antrag löschen">Antrag löschen</a></p>
+</div>
+{% else %}
+    {% if object.submission_status == object.SUBMISSION_STATUS_EINGEGANGEN %}
+    <div class="sidebar-box">
+        <h4>Optionen</h4>
+        <p><a href="{% url 'submission-edit' object.id %}"
+              title="Bearbeiten">Bearbeiten</a></p>
+        <p><a href="{% url 'bank-account-view' %}"
+              title="Bearbeiten">Kontodaten anzeigen</a></p>
+
+    </div>
+    {% endif %}
+{% endif %}
+
+{% if object.submission_status == object.SUBMISSION_STATUS_BEWILLIGT %}
+<h4>PDF/QR-Code</h4>
+<form method="post" action="{% url 'submission-resend-pdf' object.id %}">{% csrf_token %}
+<button type="submit" class="btn btn-link p-0">Email nochmal verschicken</button></form>
+<p><a href="{% url 'submission-pdf' object.id %}" download="Starterlizenz-{{ object.id }}">PDF-Datei runterladen</a></p>
+{% endif %}
+
+{% endblock %}
