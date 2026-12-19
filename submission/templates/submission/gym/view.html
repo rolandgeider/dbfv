@@ -15,7 +15,7 @@
     {% elif object.submission_status == '3' %}
         <span class="badge text-bg-danger">Abgelehnt</span>
     {% endif %}
-</p>
+</p>{% include 'tags/payment_details.html' with submission=object %}
 
 <table class="table">
     <tr>

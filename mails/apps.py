@@ -1,0 +1,8 @@
+# Django
+from django.apps import AppConfig
+
+
+class MailsConfig(AppConfig):
+    default_auto_field = 'django.db.models.AutoField'
+    name = 'mails'
+    verbose_name = 'Mailvorlagen'

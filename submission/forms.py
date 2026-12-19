@@ -14,6 +14,10 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with the DBFV site.  If not, see <http://www.gnu.org/licenses/>.
+
+# Standard Library
+import logging
+
 # Django
 from django.contrib.auth.forms import (
     AuthenticationForm,
@@ -23,8 +27,10 @@ from django.contrib.auth.forms import (
 )
 from django.contrib.auth.models import User as Django_User
 from django.core.exceptions import ValidationError
+from django.core.mail import EmailMultiAlternatives
 from django.forms import (
     BooleanField,
+    DateInput,
     EmailField,
     ModelChoiceField,
     ModelForm,
@@ -36,12 +42,15 @@ from django.utils.translation import gettext as _
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import (
     Column,
+    Div,
+    HTML,
     Layout,
     Row,
     Submit,
 )
 
 # dbfv
+from submission.template_loaders import design_v2_enabled
 from submission.models import (
     BankAccount,
     Gym,
@@ -52,6 +61,26 @@ from submission.models import (
     SubmissionJudge,
     SubmissionStarter,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _tune_submission_widgets(form, date_fields):
+    """
+    Set sensible HTML5 input types/attributes on the application fields so
+    browsers (and the wizard's per-step check) can validate client-side.
+    """
+    for name in date_fields:
+        form.fields[name].widget = DateInput(attrs={'type': 'date'}, format='%Y-%m-%d')
+        form.fields[name].input_formats = ['%Y-%m-%d']
+    if 'tel_number' in form.fields:
+        form.fields['tel_number'].widget.attrs.update({'type': 'tel', 'inputmode': 'tel'})
+    if 'zip_code' in form.fields:
+        form.fields['zip_code'].widget.attrs.update({'inputmode': 'numeric'})
+    if 'height' in form.fields:
+        form.fields['height'].widget.attrs.update({'min': 100, 'max': 250, 'inputmode': 'numeric'})
+    if 'weight' in form.fields:
+        form.fields['weight'].widget.attrs.update({'min': 0, 'step': '0.01', 'inputmode': 'decimal'})
 
 
 class UserEmailForm(ModelForm):
@@ -142,28 +171,85 @@ class SubmissionStarterForm(ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.helper = FormHelper()
-        self.helper.add_input(Submit('submit', 'Abschicken', css_class='btn-success'))
-        self.helper.layout = Layout(
-            Row(
-                Column('first_name', css_class='col-6'),
-                Column('last_name', css_class='col-6'),
-                Column('nationality', css_class='col-12'),
-                Column('date_of_birth', css_class='col-6'),
-                Column('active_since', css_class='col-6'),
-                Column('street', css_class='col-4'),
-                Column('house_nr', css_class='col-2'),
-                Column('zip_code', css_class='col-2'),
-                Column('city', css_class='col-4'),
-                Column('tel_number', css_class='col-6'),
-                Column('email', css_class='col-6'),
-                Column('height', css_class='col-6'),
-                Column('weight', css_class='col-6'),
-                Column('category', css_class='col-12'),
-                Column('gym', css_class='col-12'),
-                Column('terms_and_conditions', css_class='col-12'),
-                Column('data_protection', css_class='col-12'),
+        if not design_v2_enabled():
+            # Classic design: form exactly as before.
+            self.helper = FormHelper()
+            self.helper.add_input(Submit('submit', 'Abschicken', css_class='btn-success'))
+            self.helper.layout = Layout(
+                Row(
+                    Column('first_name', css_class='col-6'),
+                    Column('last_name', css_class='col-6'),
+                    Column('nationality', css_class='col-12'),
+                    Column('date_of_birth', css_class='col-6'),
+                    Column('active_since', css_class='col-6'),
+                    Column('street', css_class='col-4'),
+                    Column('house_nr', css_class='col-2'),
+                    Column('zip_code', css_class='col-2'),
+                    Column('city', css_class='col-4'),
+                    Column('tel_number', css_class='col-6'),
+                    Column('email', css_class='col-6'),
+                    Column('height', css_class='col-6'),
+                    Column('weight', css_class='col-6'),
+                    Column('category', css_class='col-12'),
+                    Column('gym', css_class='col-12'),
+                    Column('terms_and_conditions', css_class='col-12'),
+                    Column('data_protection', css_class='col-12'),
+                )
             )
+            return
+
+        _tune_submission_widgets(self, ['date_of_birth'])
+
+        self.helper = FormHelper()
+        self.helper.add_input(
+            Submit('submit', 'Abschicken', css_class='btn-success btn-lg wizard-submit')
+        )
+        self.helper.layout = Layout(
+            Div(
+                Row(Column('gym', css_class='col-12')),
+                css_class='wizard-step wstep-1',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Persönliche Daten</h4>'),
+                Row(
+                    Column('first_name', css_class='col-6'),
+                    Column('last_name', css_class='col-6'),
+                    Column('nationality', css_class='col-12'),
+                    Column('date_of_birth', css_class='col-12'),
+                    Column('street', css_class='col-6'),
+                    Column('house_nr', css_class='col-2'),
+                    Column('zip_code', css_class='col-4'),
+                    Column('city', css_class='col-8'),
+                    Column('tel_number', css_class='col-6'),
+                    Column('email', css_class='col-6'),
+                ),
+                css_class='wizard-step wstep-2',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Wettkampfdaten</h4>'),
+                Row(
+                    Column('active_since', css_class='col-6'),
+                    Column('category', css_class='col-6'),
+                    Column('height', css_class='col-6'),
+                    Column('weight', css_class='col-6'),
+                ),
+                css_class='wizard-step wstep-3',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Bestätigung</h4>'),
+                HTML(
+                    '<p>Bitte lesen Sie die '
+                    '<a href="#" data-bs-toggle="modal" data-bs-target="#legalModal">'
+                    'Wettkampfregeln, Anti-Doping- und Datenschutzbestimmungen</a>. '
+                    'Die Zustimmung lässt sich erst ankreuzen, nachdem Sie den Text '
+                    'vollständig gelesen (bis ans Ende gescrollt) haben.</p>'
+                ),
+                Row(
+                    Column('terms_and_conditions', css_class='col-12'),
+                    Column('data_protection', css_class='col-12'),
+                ),
+                css_class='wizard-step wstep-4',
+            ),
         )
 
 
@@ -181,31 +267,91 @@ class SubmissionInternationalForm(ModelForm):
         model = SubmissionInternational
         exclude = ('submission_status', )
 
+    requirements_ack = BooleanField(
+        label='Voraussetzungen',
+        help_text='Ich habe die Voraussetzungen gelesen und erfülle sie.',
+        required=True,
+        error_messages={'required': 'Bitte bestätigen Sie die Voraussetzungen.'},
+    )
+    """Rendered by the template's first wizard step, not part of the crispy layout."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.helper = FormHelper()
-        self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
-        self.helper.layout = Layout(
-            Row(
-                Column('first_name', css_class='col-6'),
-                Column('last_name', css_class='col-6'),
-                Column('date_of_birth', css_class='col-12'),
-                Column('street', css_class='col-4 '),
-                Column('zip_code', css_class='col-2 '),
-                Column('city', css_class='col-6 '),
-                Column('tel_number', css_class='col-6 '),
-                Column('email', css_class='col-6 '),
-                Column('nationality', css_class='col-12 '),
-                Column('height', css_class='col-6 '),
-                Column('weight', css_class='col-6 '),
-                Column('category', css_class='col-12 '),
-                Column('championship', css_class='col-6 '),
-                Column('championship_date', css_class='col-6 '),
-                Column('best_placement', css_class='col-12 '),
-                Column('gym', css_class='col-12 '),
-                Column('terms_and_conditions', css_class='col-12 '),
+        if not design_v2_enabled():
+            # Classic design: form exactly as before (no prerequisites step).
+            del self.fields['requirements_ack']
+            self.helper = FormHelper()
+            self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
+            self.helper.layout = Layout(
+                Row(
+                    Column('first_name', css_class='col-6'),
+                    Column('last_name', css_class='col-6'),
+                    Column('date_of_birth', css_class='col-12'),
+                    Column('street', css_class='col-4 '),
+                    Column('zip_code', css_class='col-2 '),
+                    Column('city', css_class='col-6 '),
+                    Column('tel_number', css_class='col-6 '),
+                    Column('email', css_class='col-6 '),
+                    Column('nationality', css_class='col-12 '),
+                    Column('height', css_class='col-6 '),
+                    Column('weight', css_class='col-6 '),
+                    Column('category', css_class='col-12 '),
+                    Column('championship', css_class='col-6 '),
+                    Column('championship_date', css_class='col-6 '),
+                    Column('best_placement', css_class='col-12 '),
+                    Column('gym', css_class='col-12 '),
+                    Column('terms_and_conditions', css_class='col-12 '),
+                )
             )
+            return
+
+        _tune_submission_widgets(self, ['date_of_birth', 'championship_date'])
+
+        self.helper = FormHelper()
+        # The prerequisites step is rendered outside the crispy form. Associate
+        # its checkbox with this form so browsers include it in every POST.
+        self.helper.form_id = 'international-submission-form'
+        self.helper.add_input(
+            Submit('submit', 'Speichern', css_class='btn-success btn-lg wizard-submit')
+        )
+        self.helper.layout = Layout(
+            Div(
+                Row(Column('gym', css_class='col-12')),
+                css_class='wizard-step wstep-1',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Persönliche Daten</h4>'),
+                Row(
+                    Column('first_name', css_class='col-6'),
+                    Column('last_name', css_class='col-6'),
+                    Column('date_of_birth', css_class='col-6'),
+                    Column('nationality', css_class='col-6'),
+                    Column('street', css_class='col-8'),
+                    Column('zip_code', css_class='col-4'),
+                    Column('city', css_class='col-6'),
+                    Column('tel_number', css_class='col-6'),
+                    Column('email', css_class='col-12'),
+                ),
+                css_class='wizard-step wstep-2',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Wettkampfdaten</h4>'),
+                Row(
+                    Column('height', css_class='col-6'),
+                    Column('weight', css_class='col-6'),
+                    Column('category', css_class='col-12'),
+                    Column('championship', css_class='col-6'),
+                    Column('championship_date', css_class='col-6'),
+                    Column('best_placement', css_class='col-12'),
+                ),
+                css_class='wizard-step wstep-3',
+            ),
+            Div(
+                HTML('<h4 class="wizard-step-title">Bestätigung</h4>'),
+                Row(Column('terms_and_conditions', css_class='col-12')),
+                css_class='wizard-step wstep-4',
+            ),
         )
 
 
@@ -217,6 +363,9 @@ class SubmissionInternationalFormBV(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+        if design_v2_enabled():
+            self.fields['submission_status'].label = 'Status'
 
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
@@ -231,6 +380,9 @@ class SubmissionStarterFormBV(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+        if design_v2_enabled():
+            self.fields['submission_status'].label = 'Status'
 
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
@@ -273,6 +425,9 @@ class SubmissionGymFormBV(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+        if design_v2_enabled():
+            self.fields['submission_status'].label = 'Status'
 
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
@@ -325,6 +480,9 @@ class SubmissionJudgeFormBV(ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
+        if design_v2_enabled():
+            self.fields['submission_status'].label = 'Status'
+
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
         self.helper.layout = Layout(Row(Column('submission_status', css_class='col-12'), ))
@@ -374,10 +532,16 @@ class StateForm(ModelForm):
 
     class Meta:
         model = State
-        fields = ['name', 'short_name', 'email', 'bank_account']
+        fields = ['name', 'short_name', 'email', 'bank_account',
+                  'starter_bank_account', 'judge_bank_account']
+        help_texts = {'bank_account': 'Konto für Studiolizenzen.'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        for name in ('starter_bank_account', 'judge_bank_account'):
+            self.fields[name].empty_label = 'Konto des DBFV'
+            self.fields[name].label_from_instance = (
+                lambda account: f'{account.owner_name}, {account.iban}')
 
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Speichern', css_class='btn-success'))
@@ -387,6 +551,8 @@ class StateForm(ModelForm):
                 Column('short_name', css_class='col-6'),
                 Column('email', css_class='col-12'),
                 Column('bank_account', css_class='col-12'),
+                Column('starter_bank_account', css_class='col-12'),
+                Column('judge_bank_account', css_class='col-12'),
             )
         )
 
@@ -463,6 +629,21 @@ class DbfvPasswordResetForm(PasswordResetForm):
         self.helper = FormHelper()
         self.helper.add_input(Submit('submit', 'Abschicken', css_class='btn-success'))
         self.helper.layout = Layout(Row(Column('email', css_class='col-12'), css_class='form-row'))
+
+    def send_mail(self, subject_template_name, email_template_name, context, from_email,
+                  to_email, html_email_template_name=None):
+        """Django's text unless the Bundesverband edited it under Mailvorlagen."""
+        from mails import values as mail_values
+        from mails.render import compose, override
+
+        if override('password_reset') is None:
+            return super().send_mail(subject_template_name, email_template_name, context,
+                                     from_email, to_email, html_email_template_name)
+        subject, body = compose('password_reset', mail_values.password_reset(context))
+        try:
+            EmailMultiAlternatives(subject, body, from_email, [to_email]).send()
+        except Exception:
+            logger.exception('Passwort-Mail an Benutzer %s nicht zugestellt', context['user'].pk)
 
 
 class DbfvSetPasswordForm(SetPasswordForm):

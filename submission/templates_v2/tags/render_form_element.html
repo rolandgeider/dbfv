@@ -1,0 +1,32 @@
+{% load i18n %}
+{% load dbfv_extras %}
+{% if not field.is_hidden %}
+<div class="mb-3" id="form-{{ field.name }}">
+    {% if field|is_checkbox %}
+        <div class="form-check">
+            {{ field|form_field_add_css:'form-check-input' }}
+            <label for="{{ field.auto_id }}" class="form-check-label">{% trans field.label %}</label>
+        </div>
+    {% else %}
+        <label for="{{ field.auto_id }}" class="form-label fw-semibold">
+            {% trans field.label %}
+            {% if not field.field.required %}<span class="text-body-secondary fw-normal small">(optional)</span>{% endif %}
+        </label>
+        {% if field|is_fileupload %}
+            {{ field|form_field_add_css:'form-control' }}
+        {% elif field.errors %}
+            {{ field|form_field_add_css:'form-control is-invalid' }}
+        {% else %}
+            {{ field|form_field_add_css:'form-control' }}
+        {% endif %}
+    {% endif %}
+    {% for error in field.errors %}
+        <div class="invalid-feedback d-block">{% trans error %}</div>
+    {% endfor %}
+    {% if field.help_text %}
+        <div class="form-text">{% trans field.help_text|safe %}</div>
+    {% endif %}
+</div>
+{% else %}
+    {{ field }}
+{% endif %}

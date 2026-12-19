@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block title %}Abrechnung Landesverbände{% endblock %}
+
+{% block content %}
+<p>
+    Bezahlte API-Anträge von Landesverbänden, die die Gebühr selbst kassieren.
+    Der Landesverband meldet die Überweisung an den DBFV per API; hier wird der
+    Eingang beim DBFV bestätigt.
+</p>
+
+<ul class="nav nav-tabs mb-3">
+    {% for key, label in types %}
+    <li class="nav-item">
+        <a class="nav-link{% if key == license_type %} active{% endif %}"
+           {% if key == license_type %}aria-current="page"{% endif %}
+           href="?typ={{ key }}&amp;status={{ wanted }}{{ period_query }}">{{ label }}</a>
+    </li>
+    {% endfor %}
+</ul>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    {% for key, label, count in statuses %}
+    <a class="btn btn-sm {% if key == wanted %}btn-primary{% else %}btn-outline-primary{% endif %}"
+       href="?typ={{ license_type }}&amp;status={{ key }}{{ period_query }}">{{ label }} ({{ count }})</a>
+    {% endfor %}
+    <a class="btn btn-sm {% if wanted == 'alle' %}btn-primary{% else %}btn-outline-primary{% endif %}"
+       href="?typ={{ license_type }}&amp;status=alle{{ period_query }}">Alle</a>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-2">
+    <input type="hidden" name="typ" value="{{ license_type }}">
+    <input type="hidden" name="status" value="{{ wanted }}">
+    <div class="col-auto">
+        <label for="id_von" class="form-label small mb-0">Bezahlt von</label>
+        <input type="date" id="id_von" name="von" value="{{ start|date:'Y-m-d' }}" class="form-control form-control-sm">
+    </div>
+    <div class="col-auto">
+        <label for="id_bis" class="form-label small mb-0">bis</label>
+        <input type="date" id="id_bis" name="bis" value="{{ end|date:'Y-m-d' }}" class="form-control form-control-sm">
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-sm btn-outline-primary">Zeitraum anzeigen</button>
+        {% if start or end %}<a class="btn btn-sm btn-link" href="?typ={{ license_type }}&amp;status={{ wanted }}">Zeitraum aufheben</a>{% endif %}
+    </div>
+</form>
+<div class="d-flex flex-wrap gap-2 mb-3 small">
+    {% for label, first, last in half_years %}
+    <a href="?typ={{ license_type }}&amp;status={{ wanted }}&amp;von={{ first|date:'Y-m-d' }}&amp;bis={{ last|date:'Y-m-d' }}"
+       {% if first == start and last == end %}class="fw-bold" aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</div>
+
+{% if rows %}
+<p class="mb-2">
+    <a class="btn btn-sm btn-outline-secondary"
+       href="?typ={{ license_type }}&amp;status={{ wanted }}{{ period_query }}&amp;export=csv">Als CSV herunterladen</a>
+    <span class="small text-body-secondary ms-2">Die angezeigte Auswahl, z. B. für die Halbjahresrechnung an den Landesverband.</span>
+</p>
+<form method="post">
+    {% csrf_token %}
+    <div class="table-responsive">
+    <table class="table table-striped align-middle">
+        <thead>
+        <tr>
+            {% if can_change %}<th scope="col"><span class="visually-hidden">Auswahl</span></th>{% endif %}
+            <th scope="col">Nr.</th>
+            <th scope="col">Antragsteller</th>
+            <th scope="col">Referenz LV</th>
+            <th scope="col" class="text-end">Betrag</th>
+            <th scope="col">Überweisung an DBFV</th>
+            <th scope="col">Eingang DBFV</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}
+        {% with s=row.submission %}
+        <tr>
+            {% if can_change %}
+            <td><input class="form-check-input" type="checkbox" name="ids" value="{{ s.pk }}"
+                       aria-label="Antrag {{ s.pk }} auswählen"></td>
+            {% endif %}
+            <td>{{ s.pk }}</td>
+            <td>{{ s.get_name }}<br><span class="small text-body-secondary">{{ row.state }}</span></td>
+            <td class="small">{{ s.external_reference }}</td>
+            <td class="text-end text-nowrap">{{ row.amount }}<br>
+                <span class="small text-body-secondary">bezahlt {{ s.payment_received_at|date:"d.m.Y"|default:"–" }}</span></td>
+            <td>{% if s.settlement_transferred_at %}{{ s.settlement_reference }}<br>
+                <span class="small text-body-secondary">{{ s.settlement_transferred_at|date:"d.m.Y" }}</span>
+                {% else %}<span class="text-body-secondary">–</span>{% endif %}</td>
+            <td>
+                {% if s.settlement_status == RECEIVED %}
+                    <span class="badge text-bg-success">{{ s.settlement_received_at|date:"d.m.Y" }}</span>
+                {% else %}
+                    <span class="text-body-secondary">{{ row.status_label }}</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endwith %}
+        {% endfor %}
+        </tbody>
+        <tfoot>
+        <tr>
+            <th scope="row" colspan="{% if can_change %}4{% else %}3{% endif %}">{{ rows|length }} Anträge</th>
+            <th class="text-end text-nowrap">{{ total }}</th>
+            <th colspan="2"></th>
+        </tr>
+        </tfoot>
+    </table>
+    </div>
+    {% if can_change %}
+    <div class="d-flex flex-wrap gap-2">
+        <button type="submit" name="action" value="confirm" class="btn btn-success">
+            Eingang beim DBFV bestätigen (heute)
+        </button>
+        <button type="submit" name="action" value="reset" class="btn btn-outline-secondary">
+            Bestätigung zurücknehmen
+        </button>
+    </div>
+    {% endif %}
+</form>
+{% else %}
+<div class="alert alert-info">Keine Anträge in dieser Auswahl.</div>
+{% endif %}
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

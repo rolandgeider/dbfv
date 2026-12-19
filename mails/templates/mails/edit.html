@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}Mailvorlage: {{ mail.label }}{% endblock %}
+
+{% block content %}
+<p><a href="{% url 'mail-templates' %}">&larr; Alle Mailvorlagen</a></p>
+
+<dl class="row small mb-3">
+    <dt class="col-sm-3">Empfänger</dt><dd class="col-sm-9">{{ mail.recipients }}</dd>
+    <dt class="col-sm-3">Wann</dt><dd class="col-sm-9">{{ mail.trigger }}</dd>
+    <dt class="col-sm-3">Text</dt>
+    <dd class="col-sm-9">{% if edited %}Angepasst am {{ edited.updated_at|date:"d.m.Y H:i" }}{% if edited.updated_by %} von {{ edited.updated_by.username }}{% endif %}{% else %}Standardtext{% endif %}</dd>
+</dl>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <form method="post">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</div>
+            {% endif %}
+            <div class="mb-3">
+                <label for="{{ form.subject.id_for_label }}" class="form-label">{{ form.subject.label }}</label>
+                <input type="text" name="subject" id="{{ form.subject.id_for_label }}" maxlength="200"
+                       class="form-control{% if form.subject.errors %} is-invalid{% endif %}"
+                       value="{{ form.subject.value|default_if_none:'' }}" {% if not can_change %}readonly{% endif %}>
+                {% for error in form.subject.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="mb-3">
+                <label for="{{ form.body.id_for_label }}" class="form-label">{{ form.body.label }}</label>
+                <textarea name="body" id="{{ form.body.id_for_label }}" rows="22" spellcheck="true"
+                          class="form-control font-monospace{% if form.body.errors %} is-invalid{% endif %}"
+                          {% if not can_change %}readonly{% endif %}>
+{{ form.body.value|default_if_none:'' }}</textarea>
+                {% for error in form.body.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+                <div class="form-text">Platzhalter in geschweiften Klammern werden beim Versand ersetzt, z. B. <code>{antragsnummer}</code>.</div>
+            </div>
+            {% if can_change %}
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="save" class="btn btn-success">Speichern</button>
+                <button type="submit" name="action" value="preview" class="btn btn-outline-primary">Vorschau</button>
+                <button type="submit" name="action" value="test" class="btn btn-outline-secondary">Testmail an mich</button>
+                {% if edited %}
+                <button type="submit" name="action" value="reset" class="btn btn-outline-danger ms-auto"
+                        formnovalidate>Auf Standard zurücksetzen</button>
+                {% endif %}
+            </div>
+            {% endif %}
+        </form>
+
+        {% if preview %}
+        <div class="card mt-4">
+            <div class="card-header">Vorschau mit Beispieldaten (nicht gespeichert)</div>
+            <div class="card-body">
+                <p class="mb-2"><strong>Betreff:</strong> {{ preview.subject }}</p>
+                <pre class="mb-0" style="white-space: pre-wrap;">{{ preview.body }}</pre>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-4">
+        <h2 class="h6">Platzhalter</h2>
+        <ul class="list-unstyled small">
+            {% for name, description, example, required in placeholders %}
+            <li class="mb-2">
+                <code>{{ "{" }}{{ name }}{{ "}" }}</code>{% if required %} <span class="badge text-bg-warning">Pflicht</span>{% endif %}<br>
+                {{ description }}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

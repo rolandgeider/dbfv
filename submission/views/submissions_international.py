@@ -29,6 +29,7 @@ from django.urls import reverse_lazy
 from django.views import generic
 
 # dbfv
+from submission.template_loaders import design_v2_enabled
 from submission.forms import (
     SubmissionInternationalForm,
     SubmissionInternationalFormBV,
@@ -174,6 +175,16 @@ class SubmissionUpdateView(BaseSubmissionUpdateView):
     """
     model = SubmissionInternational
     form_class = SubmissionInternationalForm
+    def get_template_names(self):
+        # Design 2.0 edits in the wizard; classic keeps the original form page.
+        if design_v2_enabled():
+            return ['submission/international/create.html']
+        return super().get_template_names()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['states_list'] = State.objects.all()
+        return context
 
 
 class SubmissionUpdateStatusView(DbfvFormMixin, generic.UpdateView):

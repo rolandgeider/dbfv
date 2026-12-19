@@ -5,8 +5,12 @@ description = "Add your description here"
 requires-python = ">=3.13"
 dependencies = [
     "crispy-bootstrap5~=2026.3",
-    "django~=5.1.15",
+    "django~=5.2.19",
     "django-crispy-forms~=2.5",
+    "djangorestframework~=3.15",
+    "djangorestframework-api-key~=3.0",
+    "django-filter~=25.1",
+    "drf-spectacular~=0.28",
     "django-email-verification~=0.3.3",
     "django-formtools~=2.6.1",
     "django-recaptcha~=4.1.0",
@@ -19,3 +23,8 @@ dependencies = [
 prod = [
     "mysqlclient>=2.2.8,<2.4.0"
 ]
+
+# Only the dependencies are installed (pip install .); the app runs from the
+# checkout. Without this, setuptools refuses the several top-level packages.
+[tool.setuptools]
+packages = []

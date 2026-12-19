@@ -1,0 +1,13 @@
+{% if submission.payment_status != submission.PAYMENT_STATUS_NONE %}
+
+Zahlung:
+* Status:           {{ submission.get_payment_status_display }}
+* Betrag:           {{ submission.payment_amount_display|default:"-" }}
+* Methode:          {{ submission.payment_method|default:"-" }}
+* Referenz:         {{ submission.payment_reference|default:"-" }}
+* Registriert am:   {{ submission.payment_received_at|default:"-" }}
+* Hinweis:          {{ submission.payment_note|default:"-" }}
+{% if submission.created_via_api and submission.submission_status == submission.SUBMISSION_STATUS_BEWILLIGT %}
+Bezahlt und automatisch bewilligt, für den DBFV ist nichts zu tun.
+{% if submission.license_pdf_goes_out %}Das Lizenz-PDF geht automatisch an den Antragsteller.
+{% endif %}{% endif %}{% endif %}

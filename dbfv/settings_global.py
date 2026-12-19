@@ -1,7 +1,36 @@
 # Django settings for dbfv project.
 
+# Standard Library
+import os
+
+# Unchanged upstream default. Production should set DEBUG = False in its local
+# settings.py (together with ALLOWED_HOSTS); see CHANGELOG "Hinweis Betrieb".
 DEBUG = True
 TEMPLATE_DEBUG = DEBUG
+
+# HTTPS/transport hardening. TLS is not guaranteed by this repository (the
+# bundled Apache config listens on :80); it must be terminated by the operator's
+# reverse proxy. The whole HTTPS posture is therefore opt-in via DJANGO_SECURE=1,
+# to be set ONLY once TLS termination is confirmed. This keeps an HTTP-only
+# deployment working (secure cookies over plain HTTP would break login) and,
+# crucially, avoids trusting a spoofable X-Forwarded-Proto header when there is
+# no trusted TLS proxy in front.
+_SECURE = os.environ.get('DJANGO_SECURE') == '1'
+if _SECURE:
+    # Only honor the proxy's TLS header when we've declared a trusted TLS proxy.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SESSION_COOKIE_SECURE = _SECURE
+CSRF_COOKIE_SECURE = _SECURE
+SECURE_SSL_REDIRECT = _SECURE
+SECURE_HSTS_SECONDS = 31536000 if _SECURE else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _SECURE
+SECURE_HSTS_PRELOAD = _SECURE
+# The extra response headers are opt-in as well, so a default installation
+# answers exactly as before (e.g. pages embedded in an iframe keep working).
+SECURE_CONTENT_TYPE_NOSNIFF = _SECURE
+SECURE_REFERRER_POLICY = 'same-origin' if _SECURE else None
+SECURE_CROSS_ORIGIN_OPENER_POLICY = 'same-origin' if _SECURE else None
+X_FRAME_OPTIONS = 'DENY'
 
 ADMINS = (
     # ('Your Name', 'your_email@example.com'),
@@ -27,6 +56,11 @@ SITE_ID = 1
 # If you set this to False, Django will make some optimizations so as not
 # to load the internationalization machinery.
 USE_I18N = True
+
+# Project translations first: keeps two texts as they were before Django 5.2
+# (password reset mail, e-mail validation message). See locale/de/.
+LOCALE_PATHS = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'locale')]
 
 # If you set this to False, Django will not format dates, numbers and
 # calendars according to the current locale.
@@ -71,6 +105,11 @@ STATICFILES_FINDERS = (
 # Primary keys are AutoFields
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
+# Oberflaeche: 'classic' (Standard, unveraendert) oder 'v2' (Design 2.0:
+# neue Startseite, Antragsformulare als Wizard). Per Umgebungsvariable
+# DBFV_UI_DESIGN oder in der lokalen settings.py setzbar.
+DBFV_UI_DESIGN = os.environ.get('DBFV_UI_DESIGN', 'classic')
+
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -93,6 +132,8 @@ TEMPLATES = [
                 'django.template.context_processors.request'
             ],
             'loaders': [
+                # Design 2.0, only active with DBFV_UI_DESIGN = 'v2'
+                'submission.template_loaders.DesignLoader',
                 'django.template.loaders.filesystem.Loader',
                 'django.template.loaders.app_directories.Loader',
             ],
@@ -103,16 +144,28 @@ TEMPLATES = [
 ]
 
 MIDDLEWARE = (
+    # Outermost: audits the final response, incl. CommonMiddleware redirects
+    # (APPEND_SLASH 301) and the 429 from the limiter below.
+    'api.middleware.ApiAuditMiddleware',
+    # Applies SECURE_* (HSTS, SSL redirect, nosniff); without it those settings
+    # are silently ignored (manage.py check --deploy, security.W001).
+    'django.middleware.security.SecurityMiddleware',
     'django.middleware.common.CommonMiddleware',
+    # Runs before DRF permissions so invalid API keys are rate-limited too.
+    'api.middleware.ApiPreAuthRateLimitMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    # Paid API applications cannot be deleted: a message instead of an error
+    # page, also when deleting a gym, state or user would take them along.
+    'submission.middleware.DeleteProtectionMiddleware',
 
-    # Uncomment the next line for simple clickjacking protection:
-    # 'django.middleware.clickjacking.XFrameOptionsMiddleware',
     #'debug_toolbar.middleware.DebugToolbarMiddleware',
 )
+if _SECURE:
+    # Clickjacking protection (X-Frame-Options: DENY), with DJANGO_SECURE=1
+    MIDDLEWARE += ('django.middleware.clickjacking.XFrameOptionsMiddleware',)
 
 ROOT_URLCONF = 'dbfv.urls'
 
@@ -137,6 +190,7 @@ INSTALLED_APPS = (
     # The dbfv submission app
     'submission',
     'core',
+    'mails',
 
     # Django debug toolbar
     # 'debug_toolbar',
@@ -147,7 +201,69 @@ INSTALLED_APPS = (
     # Forms
     'crispy_forms',
     'crispy_bootstrap5',
+
+    # REST API
+    'rest_framework',
+    'rest_framework_api_key',
+    'django_filters',
+    'drf_spectacular',
+    'api',
 )
+
+REST_FRAMEWORK = {
+    # Every endpoint requires a valid API key by default; write needs write_allowed.
+    'DEFAULT_PERMISSION_CLASSES': ['api.permissions.ScopedAPIKeyPermission'],
+    'DEFAULT_AUTHENTICATION_CLASSES': [],
+    # JSON only: the browsable API renders the filter forms, whose choice
+    # lists (users, gyms, states) are not limited to the key's scope.
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 50,
+    'DEFAULT_FILTER_BACKENDS': [
+        'django_filters.rest_framework.DjangoFilterBackend',
+        'rest_framework.filters.SearchFilter',
+        'rest_framework.filters.OrderingFilter',
+    ],
+    # Throttle per API key (falls back to IP when no key is present).
+    'DEFAULT_THROTTLE_CLASSES': ['api.throttling.APIKeyRateThrottle'],
+    'DEFAULT_THROTTLE_RATES': {'apikey': '1000/hour'},
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'EXCEPTION_HANDLER': 'api.exceptions.handler',
+}
+
+# The IP limit runs before key validation; successful requests are additionally
+# limited per API key by APIKeyRateThrottle.
+API_PREAUTH_RATE_LIMIT = '120/minute'
+API_KEY_REQUEST_RATE_LIMIT = '5/hour'
+# Days the API access log (APIAccessLog) is kept; deleted by the management
+# command purge_api_access_log (run it daily, e.g. by cron).
+API_ACCESS_LOG_DAYS = 180
+# Number of trusted reverse proxies in front of the app. 0 = trust only
+# REMOTE_ADDR (X-Forwarded-For is ignored). Set to 1 behind a single proxy that
+# overwrites X-Forwarded-For (Caddy, Traefik, nginx); otherwise every client
+# appears with the proxy's IP: IP allowlists of API keys never match and all
+# clients share one rate limit. See API.md "Client-IP-Ermittlung".
+API_TRUSTED_PROXY_COUNT = int(os.environ.get('DBFV_TRUSTED_PROXY_COUNT', '0'))
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'DBFV API',
+    'DESCRIPTION': 'REST-API des DBFV-Antragssystems (Lizenzverwaltung).',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    # Auth runs as a DRF permission (no authentication class to infer from), so
+    # declare the API-key scheme explicitly and apply it to every operation.
+    'APPEND_COMPONENTS': {
+        'securitySchemes': {
+            'ApiKeyAuth': {
+                'type': 'apiKey',
+                'in': 'header',
+                'name': 'Authorization',
+                'description': 'Format: `Api-Key <PREFIX>.<SECRET>`',
+            },
+        },
+    },
+    'SECURITY': [{'ApiKeyAuth': []}],
+}
 
 CRISPY_ALLOWED_TEMPLATE_PACKS = "bootstrap5"
 CRISPY_TEMPLATE_PACK = 'bootstrap5'
@@ -189,13 +305,23 @@ LOGGING = {
             'level': 'ERROR',
             'filters': ['require_debug_false'],
             'class': 'django.utils.log.AdminEmailHandler'
-        }
+        },
+        'console': {
+            'class': 'logging.StreamHandler',
+        },
     },
     'loggers': {
         'django.request': {
             'handlers': ['mail_admins'],
             'level': 'ERROR',
             'propagate': True,
+        },
+        # API audit trail (usage, 403/429, key revocations). Ships to stdout;
+        # route it to a file/collector in the deployment as needed.
+        'dbfv.audit': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': False,
         },
     }
 }

@@ -11,6 +11,8 @@
         <th>Name</th>
         <th>Kürzel</th>
         <th>Email</th>
+        <th>Konto Starter</th>
+        <th>Konto Kampfrichter</th>
         <th>Aktionen</th>
     </tr>
     </thead>
@@ -33,6 +35,8 @@
                 -/-
             {% endif %}
         </td>
+        <td>{{ state.starter_bank_account.owner_name|default:"DBFV" }}</td>
+        <td>{{ state.judge_bank_account.owner_name|default:"DBFV" }}</td>
         <td>
             <a href="{% url 'state-edit' state.id %}" title="Bearbeiten"><i class="bi bi-pencil"></i></a>
             <a href="{% url 'state-delete' state.id %}" title="Löschen"><i class="bi bi-trash"></i></a>

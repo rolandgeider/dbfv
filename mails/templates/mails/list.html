@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Mailvorlagen{% endblock %}
+
+{% block content %}
+<p>
+    Texte aller Mails, die das Antragssystem automatisch verschickt. Wer eine Mail
+    bekommt und wann, ist fest eingestellt; hier lassen sich Betreff und Text anpassen.
+    Solange eine Mail nicht angepasst ist, geht sie mit dem Standardtext raus.
+</p>
+
+{% for group, mails in groups %}
+<h2 class="h5 mt-4">{{ group }}</h2>
+<div class="table-responsive">
+<table class="table table-striped align-middle">
+    <thead>
+    <tr>
+        <th scope="col">Mail</th>
+        <th scope="col">Empfänger</th>
+        <th scope="col">Text</th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for mail, edited in mails %}
+    <tr>
+        <td><a href="{% url 'mail-template-edit' mail.key %}">{{ mail.label }}</a><br>
+            <span class="small text-body-secondary">{{ mail.trigger }}</span></td>
+        <td class="small">{{ mail.recipients }}</td>
+        <td class="text-nowrap">
+            {% if edited %}
+            <span class="badge text-bg-primary">Angepasst</span><br>
+            <span class="small text-body-secondary">{{ edited.updated_at|date:"d.m.Y" }}{% if edited.updated_by %}, {{ edited.updated_by.username }}{% endif %}</span>
+            {% else %}
+            <span class="text-body-secondary">Standard</span>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% endfor %}
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load dbfv_extras %}
+
+{% block title %}Kampfrichterantrag - {{object.get_name}}{% endblock %}
+
+{% block scripts %}
+{% endblock %}
+
+{% block content %}{% include 'tags/payment_details.html' with submission=object %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <h3 class="h5 mb-0 me-auto">{{ object.get_name }}</h3>
+            {% if object.submission_status == '1' %}
+                <span class="badge text-bg-secondary">Eingegangen</span>
+            {% elif object.submission_status == '2' %}
+                <span class="badge text-bg-success">Bewilligt</span>
+            {% elif object.submission_status == '3' %}
+                <span class="badge text-bg-danger">Abgelehnt</span>
+            {% endif %}
+            {% if perms.submission.change_submissionjudge %}
+                {% if object.pdf_sent %}
+                    <span class="badge text-bg-success">PDF verschickt</span>
+                {% else %}
+                    <span class="badge text-bg-secondary">Kein PDF verschickt</span>
+                {% endif %}
+            {% endif %}
+        </div>
+
+        <table class="table mb-0">
+            <tr>
+                <th>Landesverband</th>
+                <td colspan="3">{{object.state}}</td>
+            </tr>
+            <tr>
+                <th>Vorname</th>
+                <td>{{object.first_name}}</td>
+                <th>Nachname</th>
+                <td>{{object.last_name}}</td>
+            </tr>
+            <tr>
+                <th>Straße</th>
+                <td>{{object.street}}</td>
+                <th>Wohnort</th>
+                <td>{{object.zip_code}}, {{object.city}}</td>
+            </tr>
+            <tr>
+                <th>Tel. Nr.</th>
+                <td>{{object.tel_number}}</td>
+                <th>Email</th>
+                <td colspan="3"><a href="mailto:{{object.email}}">{{object.email}}</a></td>
+            </tr>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block sidebar %}
+{% if perms.submission.change_submissionjudge %}
+<div class="sidebar-box">
+    <h4>Optionen</h4>
+    <p><a href="{% url 'submission-judge-edit-status' object.id %}"
+          title="Status bearbeiten">Status bearbeiten</a></p>
+    <p><a href="{% url 'submission-judge-export-mailmerge' object.id %}"
+          title="Für Serienbrief exportieren">Für Serienbrief exportieren</a></p>
+    <p><a href="{% url 'submission-judge-delete' object.pk %}"
+              title="Antrag löschen">Antrag löschen</a></p>
+</div>
+{% endif %}
+
+{% if object.submission_status == object.SUBMISSION_STATUS_BEWILLIGT %}
+<h4>PDF/QR-Code</h4>
+<form method="post" action="{% url 'submission-judge-resend-pdf' object.id %}">{% csrf_token %}
+<button type="submit" class="btn btn-link p-0">Email nochmal verschicken</button></form>
+<p><a href="{% url 'submission-judge-pdf' object.id %}" download="Kampfrichterlizenz-{{ object.id }}">PDF-Datei runterladen</a></p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load crispy_forms_tags %}
+
+{% block title %}{% if title %}{{ title }}{% elif object %}{{ object }}{% endif %}{% endblock %}
+
+{% block content %}
+    {% crispy form %}
+    {% if object %}
+        <a class="btn btn-outline-secondary" href="{{ request.META.HTTP_REFERER|default:'/' }}">Abbrechen</a>
+    {% endif %}
+{% endblock %}
+
+{% block sidebar %}
+{% endblock %}

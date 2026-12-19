@@ -23,7 +23,7 @@
             <span class="label">Kein Serienbrief Export</span>
         {% endif %}
     {% endif %}
-</p>
+</p>{% include 'tags/payment_details.html' with submission=object %}
 
 <table class="table">
     <tr>
